@@ -25,3 +25,14 @@ clean:
 
 terminal:
 	sudo picocom -b $(BAUDS) $(PICO_DEVICE) --imap lfcrlf,crcrlf --omap delbs,crlf --send-cmd "ascii-xfr -s -l 30 -n"
+
+
+test_gpio_update:
+	make test_gpio.bram.elf
+	./firmware_words test_gpio.bram.elf -ram 6144 -max addr 6144 -out test_gpio.hex
+	cp test_gpio.hex ../RTL/firmware.hex
+
+test_spi_update:
+	make test_spi.bram.elf
+	./firmware_words test_spi.bram.elf -ram 6144 -max addr 6144 -out test_spi.hex
+	cp test_spi.hex ../RTL/firmware.hex

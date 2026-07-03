@@ -6,6 +6,10 @@
 `default_nettype none
 `include "clockworks.v"
 `include "emitter_uart.v"
+`include "gpio_ip.v"
+`include "spi_master.v"
+`include "spi_shift.v"
+`include "spi_clk_div.v"
 
 module Memory (
    input             clk,
@@ -311,22 +315,32 @@ endmodule
 
 
 module SOC (
-   //  input 	     CLK,  // system clock 
+    input 	     CLK,  // system clock 
     input 	     RESET,// reset button
     output reg [4:0] LEDS, // system LEDs
     input 	     RXD,  // UART receive
     output 	     TXD   // UART transmit
 );
 
-   wire clk;
-   wire resetn;
-
+   //wire clk;
+   //wire resetn;
+   `ifdef BENCH
+   	reg clk =0;
+   	reg resetn =1;
+   	always #42 clk =~clk;
+   	initial #800000000 $finish;
+   `else
+   	wire clk;
+   	wire resetn;
+   `endif
+   
    wire [31:0] mem_addr;
    wire [31:0] mem_rdata;
    wire mem_rstrb;
    wire [31:0] mem_wdata;
    wire [3:0]  mem_wmask;
 
+   
    Processor CPU(
       .clk(clk),
       .resetn(resetn),		 
@@ -357,6 +371,9 @@ module SOC (
    localparam IO_LEDS_bit      = 0;  // W five leds
    localparam IO_UART_DAT_bit  = 1;  // W data to send (8 bits) 
    localparam IO_UART_CNTL_bit = 2;  // R status. bit 9: busy sending
+   localparam IO_GPIO_bit      = 3;
+   localparam IO_SPI_bit       = 4;
+   
    
    always @(posedge clk) begin
       if(isIO & mem_wstrb & mem_wordaddr[IO_LEDS_bit]) begin
@@ -367,6 +384,42 @@ module SOC (
 
    wire uart_valid = isIO & mem_wstrb & mem_wordaddr[IO_UART_DAT_bit];
    wire uart_ready;
+   wire gpio_write;
+   wire [31:0] gpio_rdata;
+   wire [31:0] gpio_out;
+   
+   wire spi_write;
+   wire [31:0] spi_rdata;
+   wire spi_sclk;
+   wire spi_mosi;
+   wire spi_cs_n;
+   wire [1:0] addr_off;
+   
+   assign addr_off = mem_wordaddr[1:0];
+   assign gpio_write = isIO & mem_wstrb & mem_wordaddr[IO_GPIO_bit];
+   assign spi_write = isIO & mem_wstrb & mem_wordaddr[IO_SPI_bit];
+   
+   gpio_ip GPIO (
+   	.clk(clk),
+   	.rst(!resetn),
+   	.write_en(gpio_write),
+   	.addr_off(addr_off),
+   	.w_data(mem_wdata),
+   	.r_data(gpio_rdata),
+   	.gpio_out(gpio_out));
+   	
+   
+   spi_master SPI(
+   	.clk(clk),
+   	.rst(!resetn),
+   	.write_en(spi_write),
+   	.addr_off(addr_off),
+   	.w_data(mem_wdata),
+   	.r_data(spi_rdata),
+   	.sclk(spi_sclk),
+   	.mosi(spi_mosi),
+   	.miso(spi_mosi),
+   	.cs_n(spi_cs_n));
    
    corescore_emitter_uart #(
       .clk_freq_hz(12*1000000),
@@ -382,6 +435,8 @@ module SOC (
    );
 
    wire [31:0] IO_rdata = 
+   	       mem_wordaddr[IO_SPI_bit] ? spi_rdata :
+   	       mem_wordaddr[IO_GPIO_bit] ? gpio_rdata : 	       
 	       mem_wordaddr[IO_UART_CNTL_bit] ? { 22'b0, !uart_ready, 9'b0}
 	                                      : 32'b0;
    
@@ -392,14 +447,16 @@ module SOC (
 `ifdef BENCH
    always @(posedge clk) begin
       if(uart_valid) begin
+         $display("UART: %c (%x)", mem_wdata[7:0],mem_wdata[7:0]);
 	 $write("%c", mem_wdata[7:0] );
 	 $fflush(32'h8000_0001);
       end
    end
 `endif   
    
+`ifndef BENCH
    wire clk_int;
-
+   
    SB_HFOSC #(
    .CLKHF_DIV("0b10") // 12 MHz
    ) hfosc (
@@ -417,5 +474,9 @@ module SOC (
      .clk(clk),
      .resetn(resetn)
    );
+   `endif
+   
+  
+   
 
 endmodule

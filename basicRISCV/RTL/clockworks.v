@@ -19,8 +19,9 @@
  *     NEGATIVE_RESET if board's RESET pin goes low on reset
  *     ICE_STICK if board is an IceStick.
  */    
- 
+`ifndef BENCH
 `include "femtopll.v"
+`endif
 
 `ifdef ECP5_EVN
 `define NEGATIVE_RESET
@@ -83,6 +84,10 @@ module Clockworks
  ****************************************************/
 	 
       end else begin 
+      
+`ifdef BENCH
+	assign clk =CLK;
+`else
 	
 `ifdef CPU_FREQ	
         femtoPLL #(
@@ -93,6 +98,8 @@ module Clockworks
 	);
 `else
         assign clk=CLK;
+`endif
+
 `endif
 
 
